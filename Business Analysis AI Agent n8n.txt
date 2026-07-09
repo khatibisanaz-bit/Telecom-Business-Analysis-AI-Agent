@@ -1,0 +1,581 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Business Analysis Request",
+        "formDescription": "Please provide details about your business analysis needs",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "What would you like to analyze?",
+              "fieldType": "textarea",
+              "fieldName": "query",
+              "placeholder": "Describe your business analysis requirements...",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Additional Context",
+              "fieldType": "textarea",
+              "fieldName": "context",
+              "placeholder": "Any additional information that might be relevant..."
+            },
+            {
+              "fieldLabel": "Requester Email",
+              "fieldType": "email",
+              "fieldName": "requesterEmail",
+              "placeholder": "you@company.com",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7e7a00eb-38d1-49a4-8cc8-500ed6c140c3",
+      "name": "Form Trigger",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        -352,
+        352
+      ],
+      "webhookId": "3b51f2e0-65f9-447b-ba55-4280eedb7f66"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analyze this business analysis request and assess its completeness.\n\nUser Request: {{ $json.query }}\nAdditional Context: {{ $json.context }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a business analysis qualification expert. Your role is to evaluate incoming requests for completeness and clarity. Return structured output with completeness score (0-100), reasoning, a missing_info list, and a recommendation of \"proceed\" or \"request_more_info\" (proceed if completeness >= 70)."
+        }
+      },
+      "id": "f8102525-abda-4c24-a158-e4793d01fa5d",
+      "name": "AI Qualification Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -128,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"completeness\":85,\"reasoning\":\"The request provides clear objectives and sufficient context for analysis\",\"missing_info\":[],\"recommendation\":\"proceed\"}"
+      },
+      "id": "15034785-8307-43c5-ae09-26f440d3a82a",
+      "name": "Structured Output Parser - Qualification",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        48,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.output.completeness }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "lt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "31ba396a-d233-4ad8-a41e-283040369e88",
+      "name": "Check Completeness < 70",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        144,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "status",
+              "value": "qualified",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "completeness_score",
+              "value": "={{ $json.output.completeness }}",
+              "type": "number"
+            },
+            {
+              "id": "3",
+              "name": "original_query",
+              "value": "={{ $('Form Trigger').item.json.query }}",
+              "type": "string"
+            },
+            {
+              "id": "4",
+              "name": "original_context",
+              "value": "={{ $('Form Trigger').item.json.context }}",
+              "type": "string"
+            },
+            {
+              "id": "5",
+              "name": "requester_email",
+              "value": "={{ $('Form Trigger').item.json.requesterEmail }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8e002b80-a7fd-4b86-8ec8-2b27e86104f6",
+      "name": "Continue BA Pipeline",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "load",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "list",
+          "value": "business_analysis_kb"
+        },
+        "prompt": "={{ $json.original_query }} {{ $json.original_context }}",
+        "topK": 5,
+        "options": {}
+      },
+      "id": "81f38cc9-051c-48e1-bcbd-b8d381236178",
+      "name": "Qdrant Search",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        544,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Based on the following qualified business analysis request and retrieved knowledge base context, produce a Business Analysis insight report.\n\nOriginal Request: {{ $json.original_query }}\nAdditional Context: {{ $json.original_context }}\nCompleteness Score: {{ $json.completeness_score }}\n\nRetrieved Knowledge Base Context:\n{{ $json.pageContent }}\n\nProduce:\n1. recommendation: \"initiate_project\" or \"do_not_initiate\"\n2. business_justification: concise reasoning for the recommendation\n3. expected_benefits: list of expected benefits (efficiency, cost, risk reduction, etc.)\n4. estimated_effort: \"low\", \"medium\", or \"high\"\n5. estimated_timeline_weeks: a number\n6. risk_level: \"low\", \"medium\", or \"high\"\n7. key_risks: list of key risks\n8. next_steps: list of recommended next steps",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a senior business analyst and PMO advisor. Use the provided request, context, and knowledge base content to produce a structured, decision-ready BA insight report for a project manager."
+        }
+      },
+      "id": "50f6687b-fa08-4c4b-a648-3d461ad87ffc",
+      "name": "AI BA Insight Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        816,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"recommendation\":\"initiate_project\",\"business_justification\":\"Automating intake reduces analyst workload and standardizes triage\",\"expected_benefits\":[\"Reduced manual triage time\",\"Faster turnaround on requests\",\"Searchable historical knowledge base\"],\"estimated_effort\":\"medium\",\"estimated_timeline_weeks\":3,\"risk_level\":\"low\",\"key_risks\":[\"LLM cost at scale\",\"Data quality in knowledge base\"],\"next_steps\":[\"Build pilot with 2-3 PMO analysts\",\"Track time savings over 4 weeks\",\"Review KB coverage gaps\"]}"
+      },
+      "id": "4e5f9e84-62e6-4561-a1c5-53c3e11e83d6",
+      "name": "Structured Output Parser - BA Insight",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        960,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "recommendation",
+              "value": "={{ $json.output.recommendation }}",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "business_justification",
+              "value": "={{ $json.output.business_justification }}",
+              "type": "string"
+            },
+            {
+              "id": "3",
+              "name": "expected_benefits",
+              "value": "={{ $json.output.expected_benefits.join(\"; \") }}",
+              "type": "string"
+            },
+            {
+              "id": "4",
+              "name": "estimated_effort",
+              "value": "={{ $json.output.estimated_effort }}",
+              "type": "string"
+            },
+            {
+              "id": "5",
+              "name": "estimated_timeline_weeks",
+              "value": "={{ $json.output.estimated_timeline_weeks }}",
+              "type": "number"
+            },
+            {
+              "id": "6",
+              "name": "risk_level",
+              "value": "={{ $json.output.risk_level }}",
+              "type": "string"
+            },
+            {
+              "id": "7",
+              "name": "key_risks",
+              "value": "={{ $json.output.key_risks.join(\"; \") }}",
+              "type": "string"
+            },
+            {
+              "id": "8",
+              "name": "next_steps",
+              "value": "={{ $json.output.next_steps.join(\"; \") }}",
+              "type": "string"
+            },
+            {
+              "id": "9",
+              "name": "requester_email",
+              "value": "={{ $('Continue BA Pipeline').item.json.requester_email }}",
+              "type": "string"
+            },
+            {
+              "id": "10",
+              "name": "original_query",
+              "value": "={{ $('Continue BA Pipeline').item.json.original_query }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f5ac744e-2b95-4eaf-a3e4-49b8f51f332d",
+      "name": "Format BA Report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1136,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "pmo-ai@company.com",
+        "toEmail": "={{ $json.requester_email }}",
+        "subject": "=BA Insight Report: {{ $json.recommendation }}",
+        "emailFormat": "text",
+        "text": "=Business Analysis Insight Report\n\nOriginal Request: {{ $json.original_query }}\n\nRecommendation: {{ $json.recommendation }}\nJustification: {{ $json.business_justification }}\n\nExpected Benefits:\n{{ $json.expected_benefits }}\n\nEstimated Effort: {{ $json.estimated_effort }}\nEstimated Timeline: {{ $json.estimated_timeline_weeks }} weeks\nRisk Level: {{ $json.risk_level }}\nKey Risks: {{ $json.key_risks }}\n\nNext Steps:\n{{ $json.next_steps }}\n\n--\nPMO BA AI Agent",
+        "options": {}
+      },
+      "id": "59c12f2e-d3d5-495d-ada8-ecb7c0eb1b6d",
+      "name": "Send BA Report Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1360,
+        256
+      ],
+      "webhookId": "10c077a9-6994-4293-a88a-1503ad5dfe02"
+    },
+    {
+      "parameters": {
+        "mode": "load",
+        "qdrantCollection": {
+          "__rl": true,
+          "mode": "list",
+          "value": "business_analysis_kb"
+        },
+        "prompt": "={{ $json.original_query }}",
+        "options": {}
+      },
+      "id": "cca34a23-ef62-4881-81fe-c54979db79e0",
+      "name": "Log to Qdrant KB",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        1360,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        -176,
+        576
+      ],
+      "id": "3993edee-e94b-4614-ad72-821df867efc7",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "KoIEvthnBsVqo4qX",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "khatibi.sanaz@gmail.com",
+        "subject": "Score of BA",
+        "emailType": "text",
+        "message": "=Rate the score of this requirements {{ $json.output.recommendation }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        352,
+        256
+      ],
+      "id": "51453af9-4726-4e00-8a77-6e3519d75e75",
+      "name": "Send a message",
+      "webhookId": "5a922bdf-aa40-42d0-a693-380b067d528c",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Rh6Rskatios86NK9",
+          "name": "Gmail OAuth2 API"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        -80,
+        544
+      ],
+      "id": "5c25abbc-ed09-4f13-92e2-b4ae3837d5d1",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        816,
+        512
+      ],
+      "id": "4b39cb36-621e-473a-818a-45247a29213e",
+      "name": "OpenRouter Chat Model1",
+      "credentials": {
+        "openRouterApi": {
+          "id": "KoIEvthnBsVqo4qX",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        624,
+        800
+      ],
+      "id": "86eb3437-8650-4d82-8b00-6af037218411",
+      "name": "Embeddings OpenAI",
+      "credentials": {
+        "openAiApi": {
+          "id": "YeqobA1Qs8cPK8re",
+          "name": "OpenAI account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Qualification Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Qualification Agent": {
+      "main": [
+        [
+          {
+            "node": "Check Completeness < 70",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser - Qualification": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Qualification Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Completeness < 70": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Continue BA Pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Continue BA Pipeline": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Search": {
+      "main": [
+        [
+          {
+            "node": "AI BA Insight Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI BA Insight Agent": {
+      "main": [
+        [
+          {
+            "node": "Format BA Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser - BA Insight": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI BA Insight Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format BA Report": {
+      "main": [
+        [
+          {
+            "node": "Send BA Report Email",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Qdrant KB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Qualification Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Qualification Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI BA Insight Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OpenAI": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Search",
+            "type": "ai_embedding",
+            "index": 0
+          },
+          {
+            "node": "Log to Qdrant KB",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateId": "rag-starter-template",
+    "instanceId": "0fe7942c7f1a3166c0e8a4694da0eac11b4ae0269aa03fbe5038b491cdf3e6da"
+  }
+}
